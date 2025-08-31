@@ -1,0 +1,11 @@
+$ORIGIN example.com.
+$TTL 300
+@   IN SOA ns1.example.com. admin.example.com. (
+        1        ; serial
+        7200     ; refresh
+        3600     ; retry
+        1209600  ; expire
+        300 )    ; minimum
+    IN NS ns1.example.com.
+ns1 IN A 172.20.0.10
+app IN A 172.20.0.3   ; Envoy on public_net

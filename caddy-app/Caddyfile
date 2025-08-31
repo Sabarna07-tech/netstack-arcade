@@ -1,0 +1,5 @@
+:8000
+respond /health "ok" 200
+encode gzip zstd
+root * /srv
+file_server

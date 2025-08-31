@@ -1,0 +1,10 @@
+.:53 {
+  log
+  errors
+  forward . 8.8.8.8 1.1.1.1
+}
+example.com:53 {
+  log
+  errors
+  file /zones/example.com.zone
+}

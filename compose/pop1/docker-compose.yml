@@ -1,0 +1,100 @@
+version: "3.9"
+networks:
+  pop1_net:
+    driver: bridge
+    ipam:
+      config: [{ subnet: 10.10.0.0/24 }]
+  public_net:
+    driver: bridge
+    ipam:
+      config: [{ subnet: 172.20.0.0/24 }]
+
+services:
+  router_core:
+    image: frrouting/frr:latest
+    container_name: pop1-router-core
+    cap_add: ["NET_ADMIN"]
+    volumes:
+      - ../../frr/pop1/core/frr.conf:/etc/frr/frr.conf:ro
+    networks:
+      pop1_net: { ipv4_address: 10.10.0.2 }
+    command: >
+      bash -lc "install -o frr -g frr /etc/frr/frr.conf /etc/frr/frr.conf &&
+                /usr/lib/frr/frrinit.sh start && tail -F /var/log/frr/frr.log"
+
+  router_edge:
+    image: frrouting/frr:latest
+    container_name: pop1-router-edge
+    cap_add: ["NET_ADMIN"]
+    volumes:
+      - ../../frr/pop1/edge/frr.conf:/etc/frr/frr.conf:ro
+    networks:
+      pop1_net: { ipv4_address: 10.10.0.1 }
+      public_net: { ipv4_address: 172.20.0.2 }
+    command: >
+      bash -lc "install -o frr -g frr /etc/frr/frr.conf /etc/frr/frr.conf &&
+                /usr/lib/frr/frrinit.sh start && tail -F /var/log/frr/frr.log"
+
+  envoy:
+    image: envoyproxy/envoy:v1.29-latest
+    container_name: pop1-envoy
+    depends_on: [nginx-cdn]
+    networks:
+      pop1_net: { ipv4_address: 10.10.0.11 }
+      public_net: { ipv4_address: 172.20.0.3 }
+    ports:
+      - "8080:80" # HTTP (kept for testing)
+      - "443:443/tcp" # TLS (HTTP/1.1+HTTP/2)
+      - "443:443/udp" # QUIC (HTTP/3)
+      - "9901:9901" # Envoy admin/metrics
+    volumes:
+      - ../../envoy/pop1/envoy.yaml:/etc/envoy/envoy.yaml:ro
+      - ../../envoy/pop1/waf.lua:/etc/envoy/waf.lua:ro
+      - ../../tls/fullchain.pem:/certs/fullchain.pem:ro
+      - ../../tls/privkey.pem:/certs/privkey.pem:ro
+
+  nginx-cdn:
+    image: nginx:alpine
+    container_name: pop1-nginx-cdn
+    networks:
+      pop1_net: { ipv4_address: 10.10.0.12 }
+    volumes:
+      - ../../nginx-cdn/pop1/nginx.conf:/etc/nginx/nginx.conf:ro
+      - cache:/var/cache/nginx
+    expose: ["8080"]
+
+  caddy-app:
+    image: caddy:latest
+    container_name: pop1-caddy-app
+    networks:
+      pop1_net: { ipv4_address: 10.10.0.13 }
+    volumes:
+      - ../../caddy-app/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../../caddy-app/site:/srv:ro
+    expose: ["8000"]
+
+  coredns:
+    image: coredns/coredns:1.11.1
+    container_name: net-dns
+    networks:
+      public_net: { ipv4_address: 172.20.0.10 }
+    command: ["-conf", "/etc/coredns/Corefile"]
+    volumes:
+      - ../../coredns/Corefile:/etc/coredns/Corefile:ro
+      - ../../coredns/zones:/zones:ro
+    ports:
+      - "5300:53/udp"
+      - "5300:53/tcp"
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: net-prometheus
+    networks:
+      public_net: { ipv4_address: 172.20.0.20 }
+    ports:
+      - "9090:9090"
+    volumes:
+      - ../../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+volumes:
+  cache:
